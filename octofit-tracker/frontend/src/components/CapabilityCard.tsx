@@ -4,8 +4,7 @@ import { getJson } from '../api/client.js';
 type Props<T> = {
   title: string;
   description: string;
-  endpoint: string;
-  dataKey: string;
+  loadItems: () => Promise<T[]>;
   emptyMessage: string;
   renderItem: (item: T) => ReactNode;
 };
@@ -15,19 +14,12 @@ type LoadState<T> =
   | { status: 'error'; message: string }
   | { status: 'success'; items: T[] };
 
-export function CapabilityCard<T>({ title, description, endpoint, dataKey, emptyMessage, renderItem }: Props<T>) {
+export function CapabilityCard<T>({ title, description, loadItems, emptyMessage, renderItem }: Props<T>) {
   const [state, setState] = useState<LoadState<T>>({ status: 'loading' });
 
   useEffect(() => {
     let active = true;
-    getJson<unknown>(endpoint).then((response) => {
-      if (!response || typeof response !== 'object' || !(dataKey in response)) {
-        throw new Error('Unexpected API response');
-      }
-      const items = (response as Record<string, unknown>)[dataKey];
-      if (!Array.isArray(items)) {
-        throw new Error('Unexpected API response');
-      }
+    loadItems().then((items) => {
       if (active) setState({ status: 'success', items });
     }).catch((error: unknown) => {
       if (active) {
@@ -40,7 +32,7 @@ export function CapabilityCard<T>({ title, description, endpoint, dataKey, empty
     return () => {
       active = false;
     };
-  }, [dataKey, endpoint]);
+  }, [loadItems]);
 
   return (
     <section className="card h-100">
