@@ -52,12 +52,62 @@ export async function listTeams() {
   return Team.find().lean();
 }
 
-export async function createTeam(_input: unknown) {
-  throw Object.assign(new Error('Team validation is not implemented yet'), { status: 501 });
+export async function createTeam(input: unknown) {
+  if (!input || typeof input !== 'object') {
+    throw Object.assign(new Error('Valid team fields are required'), { status: 400 });
+  }
+
+  const { name, mascot, members = [] } = input as {
+    name?: unknown;
+    mascot?: unknown;
+    members?: unknown;
+  };
+  if (
+    typeof name !== 'string'
+    || name.trim().length === 0
+    || typeof mascot !== 'string'
+    || mascot.trim().length === 0
+    || !Array.isArray(members)
+    || members.some((member) => typeof member !== 'string' || !mongoose.Types.ObjectId.isValid(member))
+  ) {
+    throw Object.assign(new Error('Valid team fields are required'), { status: 400 });
+  }
+
+  const memberIds = members as string[];
+  if (memberIds.length > 0) {
+    const existingMembers = await User.countDocuments({ _id: { $in: memberIds } });
+    if (existingMembers !== new Set(memberIds).size) {
+      throw Object.assign(new Error('One or more team members do not exist'), { status: 404 });
+    }
+  }
+
+  return Team.create({
+    name: name.trim(),
+    mascot: mascot.trim(),
+    members: memberIds,
+  });
 }
 
 export async function getLeaderboard() {
-  return [];
+  const teams = await Team.aggregate<{ teamName: string; totalPoints: number }>([
+    {
+      $lookup: {
+        from: Activity.collection.name,
+        localField: '_id',
+        foreignField: 'team',
+        as: 'activities',
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        teamName: '$name',
+        totalPoints: { $sum: '$activities.points' },
+      },
+    },
+    { $sort: { totalPoints: -1, teamName: 1 } },
+  ]);
+  return teams.map((team, index) => ({ ...team, rank: index + 1 }));
 }
 
 export async function suggestWorkouts(_userEmail: string) {
