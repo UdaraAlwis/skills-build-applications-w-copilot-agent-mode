@@ -110,8 +110,24 @@ export async function getLeaderboard() {
   return teams.map((team, index) => ({ ...team, rank: index + 1 }));
 }
 
-export async function suggestWorkouts(_userEmail: string) {
-  return Workout.find().limit(1).lean();
+export async function suggestWorkouts(userEmail: string) {
+  const user = await User.findOne({ email: userEmail }).lean();
+  if (!user) {
+    throw Object.assign(new Error('User not found'), { status: 404 });
+  }
+
+  const recentActivity = await Activity.findOne({ user: user._id }).sort({ occurredAt: -1 }).lean();
+  const activityFocus = recentActivity
+    ? ({ run: 'endurance', cycle: 'endurance', strength: 'strength', walk: 'mobility' }[recentActivity.type.toLowerCase()] ?? recentActivity.type.toLowerCase())
+    : undefined;
+  const preferredFocuses = [user.fitnessGoal, activityFocus].filter((focus): focus is string => Boolean(focus));
+  const workouts = await Workout.find({ focus: { $in: preferredFocuses } }).lean();
+  const reason = recentActivity
+    ? `Supports your ${user.fitnessGoal} goal and builds on your recent ${recentActivity.type} activity.`
+    : `Supports your ${user.fitnessGoal} fitness goal.`;
+  return workouts
+    .sort((left, right) => preferredFocuses.indexOf(left.focus) - preferredFocuses.indexOf(right.focus))
+    .map((workout) => ({ ...workout, reason }));
 }
 
 export { User };
